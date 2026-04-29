@@ -79,7 +79,20 @@ class ClaudeGenerator(Generator):
 
 
 class MockGenerator(Generator):
-    """Deterministic offline stand-in. Used when ANTHROPIC_API_KEY is unset."""
+    """Deterministic offline stand-in. Used when ANTHROPIC_API_KEY is unset.
+
+    Extracts complete sentences from the most relevant chunks and pairs each
+    one with a citation so the grounding layer has clean sentence-to-chunk
+    pairs to score.
+    """
+
+    STOPWORDS = {
+        "what", "when", "where", "which", "who", "why", "how", "the", "a", "an",
+        "is", "are", "was", "were", "do", "does", "did", "have", "has", "had",
+        "will", "would", "should", "could", "may", "might", "can", "this", "that",
+        "these", "those", "and", "or", "but", "for", "with", "from", "about",
+        "into", "onto", "than", "then", "long", "much", "many", "your", "you",
+    }
 
     def generate(
         self,
@@ -88,44 +101,59 @@ class MockGenerator(Generator):
         history: Optional[list[dict]] = None,
         system_prompt_extra: str = "",
     ) -> str:
+        import re
         from pathlib import Path
 
         if not chunks:
             return f"NOT_IN_CONTEXT: {query}"
 
-        query_lower = query.lower()
-        followup_markers = ("that", "this", "it", "those", "them", "and how", "and what")
-        is_followup = any(m in query_lower.split() for m in ["that", "this", "it", "those", "them"]) or query_lower.startswith(("and ", "what about ", "how about "))
+        query_text = query
+        is_followup = bool(re.match(r"^(and |what about |how about |what if )", query.lower())) or any(
+            f" {w} " in f" {query.lower()} " for w in ("that", "this", "it", "those", "them")
+        )
         if is_followup and history:
             for turn in reversed(history):
                 if turn.get("role") == "user":
-                    query_lower = (turn.get("content", "") + " " + query_lower).lower()
+                    query_text = turn.get("content", "") + " " + query
                     break
 
-        keywords = [w for w in query_lower.split() if len(w) > 3]
-        relevant_lines: list[tuple[str, Chunk, int]] = []
+        keywords = {w for w in re.findall(r"[a-zA-Z]{3,}", query_text.lower()) if w not in self.STOPWORDS}
+
+        sentence_candidates: list[tuple[str, Chunk, int]] = []
         for c in chunks:
-            for line in c.content.splitlines():
-                line_clean = line.strip()
-                if not line_clean or line_clean.startswith("#"):
+            for sent in re.split(r"(?<=[\.\!\?])\s+", c.content):
+                sent_clean = sent.strip().replace("\n", " ")
+                if not sent_clean or sent_clean.startswith("#") or len(sent_clean) < 25:
                     continue
-                hits = sum(1 for k in keywords if k in line_clean.lower())
+                hits = sum(1 for k in keywords if k in sent_clean.lower())
                 if hits:
-                    relevant_lines.append((line_clean, c, hits))
+                    sentence_candidates.append((sent_clean, c, hits))
 
-        relevant_lines.sort(key=lambda x: x[2], reverse=True)
-        relevant_lines = relevant_lines[:5]
+        sentence_candidates.sort(key=lambda x: x[2], reverse=True)
+        seen: set[str] = set()
+        deduped: list[tuple[str, Chunk]] = []
+        for sent, chunk, _ in sentence_candidates:
+            key = sent[:60]
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append((sent, chunk))
+            if len(deduped) >= 5:
+                break
 
-        if not relevant_lines:
+        if not deduped:
             top = chunks[0]
             filename = Path(top.source_file).name
-            return f"[MOCK MODE] Based on the retrieved context: {top.content[:300]} [source: {filename}, chunk {top.chunk_index}]"
+            first_sentence = re.split(r"(?<=[\.\!\?])\s+", top.content)[0]
+            return f"[MOCK MODE] {first_sentence} [source: {filename}, chunk {top.chunk_index}]"
 
-        out = ["[MOCK MODE] Synthesized from retrieved chunks:"]
-        for line, chunk, _ in relevant_lines:
+        lines = ["[MOCK MODE] Synthesized from retrieved chunks:"]
+        for sent, chunk in deduped:
             filename = Path(chunk.source_file).name
-            out.append(f"{line} [source: {filename}, chunk {chunk.chunk_index}]")
-        return "\n".join(out)
+            if not sent.endswith(('.', '!', '?')):
+                sent = sent + "."
+            lines.append(f"{sent} [source: {filename}, chunk {chunk.chunk_index}]")
+        return "\n".join(lines)
 
 
 def get_generator(api_key: Optional[str], model: str) -> Generator:

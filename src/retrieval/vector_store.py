@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import logging
+import os
 from pathlib import Path
 from typing import Optional
+
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
+os.environ.setdefault("CHROMA_TELEMETRY", "False")
+logging.getLogger("chromadb.telemetry").setLevel(logging.CRITICAL)
+logging.getLogger("chromadb").setLevel(logging.WARNING)
 
 import chromadb
 from chromadb.config import Settings as ChromaSettings
@@ -11,7 +18,7 @@ from src.types import Chunk
 
 
 class ChromaVectorStore(VectorStore):
-    def __init__(self, persist_dir: Path, collection_name: str = "kb") -> None:
+    def __init__(self, persist_dir: Path, collection_name: str = "kb_main") -> None:
         self.persist_dir = Path(persist_dir)
         self.persist_dir.mkdir(parents=True, exist_ok=True)
         self.client = chromadb.PersistentClient(
@@ -69,7 +76,7 @@ class ChromaVectorStore(VectorStore):
         except Exception:
             pass
         self.collection = self.client.get_or_create_collection(
-            name="kb", metadata={"hnsw:space": "cosine"}
+            name="kb_main", metadata={"hnsw:space": "cosine"}
         )
 
     @staticmethod

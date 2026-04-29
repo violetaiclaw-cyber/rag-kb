@@ -65,6 +65,24 @@ def _best_chunk_for_sentence(sentence: str, chunks: list[Chunk], embedder) -> tu
     return chunks[best_idx], float(sims[best_idx])
 
 
+def _best_sentence_in_chunk(sentence: str, chunk: Chunk, embedder) -> str:
+    """Pick the single sentence inside `chunk` most similar to `sentence`.
+
+    Long premises drown out the per-sentence NLI signal, so we extract a
+    short premise that's most likely to entail the response sentence.
+    """
+    import numpy as np
+
+    candidates = [s.strip() for s in SENTENCE_RE.split(chunk.content) if len(s.strip()) > 15]
+    if not candidates:
+        return chunk.content
+    embs = embedder.embed([sentence] + candidates)
+    sv = np.array(embs[0])
+    cm = np.array(embs[1:])
+    sims = cm @ sv
+    return candidates[int(np.argmax(sims))]
+
+
 class NLIGroundednessScorer(GroundednessScorer):
     """Per-sentence groundedness using a local cross-encoder NLI model.
 
@@ -100,9 +118,10 @@ class NLIGroundednessScorer(GroundednessScorer):
 
         for i, sent in enumerate(sentences):
             best, sim = _best_chunk_for_sentence(sent, chunks, embedder)
+            premise = _best_sentence_in_chunk(sent, best, embedder)
             if nli and nli is not False:
                 try:
-                    pred = nli.predict([(best.content, sent)])
+                    pred = nli.predict([(premise, sent)])
                     import numpy as np
 
                     arr = np.array(pred[0]) if hasattr(pred[0], "__len__") else np.array([pred[0]])

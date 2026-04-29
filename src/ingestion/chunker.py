@@ -85,7 +85,7 @@ class StructuralChunker(Chunker):
                     char_end=sec["char_end"],
                     heading_path=sec["heading_path"],
                     frontmatter=frontmatter,
-                    outbound_links=outbound or outbound_global,
+                    outbound_links=outbound,
                 )
             )
         if not chunks:
