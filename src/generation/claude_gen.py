@@ -117,6 +117,20 @@ class MockGenerator(Generator):
                     query_text = turn.get("content", "") + " " + query
                     break
 
+        summarize_intent = bool(re.search(r"\b(summari[sz]e|overview|tl;dr|main points|key points)\b", query.lower()))
+        if summarize_intent:
+            lines = ["[MOCK MODE] Summary synthesized from chunks (key sentences):"]
+            for c in chunks[:6]:
+                bodies = [ln for ln in c.content.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+                if not bodies:
+                    continue
+                first = re.split(r"(?<=[\.\!\?])\s+", " ".join(b.strip() for b in bodies))[0]
+                if len(first) > 25:
+                    fname = Path(c.source_file).name
+                    lines.append(f"{first} [source: {fname}, chunk {c.chunk_index}]")
+            if len(lines) > 1:
+                return "\n".join(lines)
+
         keywords = {w for w in re.findall(r"[a-zA-Z]{3,}", query_text.lower()) if w not in self.STOPWORDS}
 
         sentence_candidates: list[tuple[str, Chunk, int, set]] = []
