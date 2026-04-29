@@ -1,0 +1,14 @@
+anthropic==0.40.0
+chromadb==0.5.20
+sentence-transformers==3.3.1
+rank-bm25==0.2.2
+typer==0.15.1
+pydantic-settings==2.7.0
+python-frontmatter==1.1.0
+mistune==3.0.2
+rich==13.9.4
+streamlit==1.41.1
+watchdog==6.0.0
+pytest==8.3.4
+pyyaml==6.0.2
+numpy==1.26.4
