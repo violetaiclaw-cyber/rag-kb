@@ -119,20 +119,32 @@ class MockGenerator(Generator):
 
         keywords = {w for w in re.findall(r"[a-zA-Z]{3,}", query_text.lower()) if w not in self.STOPWORDS}
 
-        sentence_candidates: list[tuple[str, Chunk, int]] = []
+        sentence_candidates: list[tuple[str, Chunk, int, set]] = []
         for c in chunks:
-            for sent in re.split(r"(?<=[\.\!\?])\s+", c.content):
-                sent_clean = sent.strip().replace("\n", " ")
-                if not sent_clean or sent_clean.startswith("#") or len(sent_clean) < 25:
+            body_lines = [ln for ln in c.content.splitlines() if not ln.lstrip().startswith("#")]
+            body = " ".join(line.strip() for line in body_lines if line.strip())
+            for sent in re.split(r"(?<=[\.\!\?])\s+", body):
+                sent_clean = sent.strip()
+                if not sent_clean or len(sent_clean) < 25:
                     continue
-                hits = sum(1 for k in keywords if k in sent_clean.lower())
-                if hits:
-                    sentence_candidates.append((sent_clean, c, hits))
+                sent_words = set(re.findall(r"[a-zA-Z]{3,}", sent_clean.lower()))
+                matched = keywords & sent_words
+                if matched:
+                    sentence_candidates.append((sent_clean, c, len(matched), matched))
 
         sentence_candidates.sort(key=lambda x: x[2], reverse=True)
+
+        all_matched: set[str] = set()
+        for _, _, _, m in sentence_candidates:
+            all_matched |= m
+        if keywords and len(all_matched) < max(1, len(keywords) - 1):
+            return f"NOT_IN_CONTEXT: {query}"
+
         seen: set[str] = set()
         deduped: list[tuple[str, Chunk]] = []
-        for sent, chunk, _ in sentence_candidates:
+        for sent, chunk, hits, _ in sentence_candidates:
+            if len(keywords) >= 2 and hits < 2 and len(deduped) > 0:
+                continue
             key = sent[:60]
             if key in seen:
                 continue
@@ -142,10 +154,7 @@ class MockGenerator(Generator):
                 break
 
         if not deduped:
-            top = chunks[0]
-            filename = Path(top.source_file).name
-            first_sentence = re.split(r"(?<=[\.\!\?])\s+", top.content)[0]
-            return f"[MOCK MODE] {first_sentence} [source: {filename}, chunk {top.chunk_index}]"
+            return f"NOT_IN_CONTEXT: {query}"
 
         lines = ["[MOCK MODE] Synthesized from retrieved chunks:"]
         for sent, chunk in deduped:
