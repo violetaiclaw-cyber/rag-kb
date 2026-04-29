@@ -171,5 +171,5 @@ checklist is at the bottom.
    during the night and what's still rough. Search this file for `[defer]`
    or `[TODO]` to find deferred items.
 
-Repo URL: see PR / git remote (filled in below at push time).
+Repo URL: https://github.com/violetaiclaw-cyber/rag-kb
 Last commit: see `git log -1 --oneline`.
